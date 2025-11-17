@@ -1,0 +1,86 @@
+<div>
+  <div class="flex flex-col gap-3 mb-4 md:flex-row md:items-center">
+    <div class="w-full md:flex-1">
+      <input type="text" placeholder="Buscar…" wire:model.live="search"
+             class="w-full rounded-xl border-slate-300 focus:border-primary-500 focus:ring-primary-500">
+    </div>
+    <button class="btn-primary rounded-xl px-4 py-2 w-full sm:w-auto text-center" wire:click="openCreate">
+      Nuevo estado
+    </button>
+  </div>
+
+  <div class="overflow-x-auto">
+    <table class="min-w-full text-sm">
+      <thead>
+        <tr class="text-left text-slate-500">
+          <th class="px-3 py-2 cursor-pointer" wire:click="sortBy('name')">
+            Nombre
+            @if($sortField==='name')
+              <span class="opacity-60">{{ $sortDirection==='asc'?'▲':'▼' }}</span>
+            @endif
+          </th>
+          <th class="px-3 py-2">Descripción</th>
+          <th class="px-3 py-2 text-right">Acciones</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        @forelse($rows as $row)
+          <tr>
+            <td class="px-3 py-2 font-medium">{{ $row->name }}</td>
+            <td class="px-3 py-2">{{ $row->description ?? '—' }}</td>
+            <td class="px-3 py-2 text-right">
+              <button class="rounded-xl px-3 py-1.5 text-white"  style="background:linear-gradient(135deg,#176300,#005a0f)" wire:click="openEdit({{ $row->id }})">Editar</button>
+               @role('root')
+   
+              <button class="rounded-xl px-3 py-1.5 text-white"
+                                            style="background:linear-gradient(135deg,#f97316,#fb923c)" wire:click="delete({{ $row->id }})"
+                      onclick="confirm('¿Eliminar estado?') || event.stopImmediatePropagation()">Eliminar</button>
+                                    
+@endrole
+            </td>
+          </tr>
+        @empty
+          <tr>
+            <td colspan="3" class="px-3 py-8 text-center text-slate-500">No hay estados.</td>
+          </tr>
+        @endforelse
+      </tbody>
+    </table>
+  </div>
+
+  <div class="mt-4">
+    {{ $rows->links() }}
+  </div>
+
+  {{-- Modal --}}
+  <div x-data="{ open: @entangle('modalOpen').live }" x-cloak>
+    <div x-show="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+      <div class="bg-white rounded-xl p-6 w-full max-w-md">
+        <h3 class="text-lg font-semibold mb-4">
+          {{ $editingId ? 'Editar estado' : 'Nuevo estado' }}
+        </h3>
+
+        <div class="space-y-3">
+          <div>
+            <label>Nombre</label>
+            <input type="text" wire:model.defer="name"
+                   class="mt-1 w-full rounded-xl border-slate-300 focus:border-primary-500 focus:ring-primary-500">
+            @error('name') <p class="text-red-600 text-sm mt-1">{{ $message }}</p> @enderror
+          </div>
+
+          <div>
+            <label>Descripción</label>
+            <textarea wire:model.defer="description"
+                      class="mt-1 w-full rounded-xl border-slate-300 focus:border-primary-500 focus:ring-primary-500"></textarea>
+            @error('description') <p class="text-red-600 text-sm mt-1">{{ $message }}</p> @enderror
+          </div>
+        </div>
+
+        <div class="mt-5 flex justify-end gap-2">
+          <button class="btn-secondary" @click="open=false">Cancelar</button>
+          <button class="btn-primary px-4 py-2" wire:click="save">Guardar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,772 @@
+<div>
+  {{-- Controles --}}
+  <div class="flex flex-col md:flex-row md:items-center gap-3 mb-3">
+     {{-- Flag Pruebas / GoLive --}}
+      <div class="flex items-center gap-2 pl-2">
+        <span class="text-xs text-slate-500">Pruebas</span>
+        <button type="button"
+                class="relative inline-flex h-6 w-12 items-center rounded-full transition {{ (int)($fGolive ?? 0) === 1 ? 'bg-emerald-600' : 'bg-slate-300' }}"
+                title="Alternar GoLive"
+                wire:click="$set('fGolive', {{ (int)($fGolive ?? 0) === 1 ? 0 : 1 }})">
+          <span class="inline-block h-5 w-5 transform rounded-full bg-white shadow transition {{ (int)($fGolive ?? 0) === 1 ? 'translate-x-6' : 'translate-x-1' }}"></span>
+        </button>
+        <span class="text-xs text-slate-700 font-medium">Golive</span>
+      </div>
+    <div class="flex-1">
+      <input type="text" placeholder="Buscar por título o descripción…"
+             wire:model.live.debounce.300ms="search"
+             class="w-full rounded-xl border-slate-300 focus:border-primary-500 focus:ring-primary-500"/>
+    </div>
+    <div class="flex items-center gap-2">
+      
+      <select wire:model="fStatus" class="rounded-xl border-slate-300 focus:ring-primary-500">
+        <option value="">Estado</option>
+        @foreach($statuses as $s)<option value="{{ $s['id'] }}">{{ $s['name'] }}</option>@endforeach
+      </select>
+      <select wire:model="fPriority" class="rounded-xl border-slate-300 focus:ring-primary-500">
+        <option value="">Prioridad</option>
+        @foreach($priorities as $p)<option value="{{ $p['id'] }}">{{ $p['name'] }}</option>@endforeach
+      </select>
+
+      {{-- Almacén (FILTRO) limpia herramienta al cambiar --}}
+      <select
+        wire:model="fWarehouse"
+        wire:change="$set('fTool', null)"
+        class="rounded-xl border-slate-300 focus:ring-primary-500"
+      >
+        <option value="">Almacén</option>
+        @foreach($warehouses as $w)<option value="{{ $w['id'] }}">{{ $w['name'] }}</option>@endforeach
+      </select>
+
+      {{-- Herramienta (FILTRO) dependiente --}}
+      <select
+        wire:model="fTool"
+        wire:key="filter-tools-{{ $fWarehouse ?? 'x' }}"
+        @disabled(!$fWarehouse)
+        class="rounded-xl border-slate-300 focus:ring-primary-500"
+      >
+        <option value="">Herramienta</option>
+        @foreach($filterTools as $t)<option value="{{ $t['id'] }}">{{ $t['name'] }}</option>@endforeach
+      </select>
+
+     
+
+      <select wire:model="perPage" class="rounded-xl border-slate-300"><option>10</option><option>25</option><option>50</option></select>
+      <button class="btn-primary rounded-xl px-4 py-2" wire:click="openCreate">Nuevo</button>
+    </div>
+  </div>
+
+  {{-- Tabla --}}
+  <div class="overflow-x-auto">
+    <table class="min-w-full text-sm">
+      <thead>
+  <tr class="text-left text-slate-500">
+    <th class="px-3 py-2">ID</th>
+    <th class="px-3 py-2 cursor-pointer" wire:click="sortBy('incidents.opened_at')">F. creación</th>
+    <th class="px-3 py-2">Título</th>
+    <th class="px-3 py-2">Almacén</th>
+    <th class="px-3 py-2">Herramienta</th>
+    <th class="px-3 py-2">Estado</th>
+    <th class="px-3 py-2">Prioridad</th>
+   
+    <th class="px-3 py-2 text-right">Acciones</th>
+  </tr>
+</thead>
+<tbody class="divide-y">
+  @forelse($rows as $i)
+    <tr class="hover:bg-slate-50">
+      {{-- ID clickeable --}}
+      <td class="px-3 py-2">
+        <button class="font-semibold text-emerald-700 hover:underline"
+                wire:click="openView({{ $i->id }})">
+          {{ 'INC-'.str_pad($i->id, 6, '0', STR_PAD_LEFT) }}
+        </button>
+      </td>
+      <td class="px-3 py-2">{{ optional($i->opened_at)->diffForHumans() ?? $i->created_at->diffForHumans() }}</td>
+      <td class="px-3 py-2 font-medium text-slate-800">{{ $i->title }}</td>
+      <td class="px-3 py-2">{{ $i->warehouse->name ?? '—' }}</td>
+      <td class="px-3 py-2">
+        {{ $i->tool->name ?? '—' }}
+        @if($i->tool && $i->tool->version)
+          <span class="text-xs opacity-60">v{{ $i->tool->version }}</span>
+        @endif
+      </td>
+      <td class="px-3 py-2">{{ $i->status->name ?? '—' }}</td>
+      <td class="px-3 py-2">{{ $i->priority->name ?? '—' }}</td>
+      
+      <td class="px-3 py-2 text-right">
+        <button class="rounded-xl px-3 py-1.5 text-white"
+                style="background:linear-gradient(135deg,#d87a00,#966305)"
+                wire:click="openEdit({{ $i->id }})">Editar</button>
+      </td>
+    </tr>
+  @empty
+    <tr><td colspan="9" class="px-3 py-8 text-center text-slate-500">Sin resultados.</td></tr>
+  @endforelse
+</tbody>
+    </table>
+  </div>
+
+  <div class="mt-3">{{ $rows->onEachSide(1)->links() }}</div>
+
+ {{-- Modal CREAR/EDITAR incidente --}}
+<div
+  x-data="{ open: @entangle('modalOpen').live }"
+  x-cloak
+  wire:key="incident-edit-modal-{{ $editingId ?? 'new' }}"
+>
+  <template x-teleport="body">
+    <div
+      x-show="open"
+      x-transition.opacity
+      class="fixed inset-0 z-[9999] flex items-center justify-center p-4"
+    >
+      <!-- Backdrop -->
+      <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" @click="open=false"></div>
+
+      <!-- Card -->
+      <div
+        @click.stop
+        x-trap.noscroll="open"
+        class="relative w-full max-w-5xl rounded-xl bg-white shadow-2xl ring-1 ring-black/5
+               max-h-[90vh] overflow-hidden flex flex-col"
+      >
+
+        {{-- Header --}}
+        <div class="sticky top-0 z-10 bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-slate-200/80 backdrop-blur-sm">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 px-6 py-4">
+            <div class="flex items-center justify-between flex-wrap gap-4">
+  <div class="flex items-center gap-2 flex-wrap">
+    <h3 class="text-xl sm:text-2xl font-bold text-slate-800">
+      {{ $editingId ? 'Editar incidente' : 'Nuevo incidente' }}
+    </h3>
+    @if($editingId)
+      <span class="text-sm font-medium text-slate-500">
+        # {{ 'INC-'.str_pad((string)$editingId, 6, '0', STR_PAD_LEFT) }}
+      </span>
+    @endif
+  </div>
+
+  {{-- Toggle alineado al lado --}}
+  <div class="flex items-center gap-2">
+    <span class="text-xs text-slate-500">Pruebas</span>
+    <button type="button"
+            class="relative inline-flex h-6 w-12 items-center rounded-full transition {{ $golive ? 'bg-emerald-600' : 'bg-slate-300' }}"
+            title="Alternar GoLive"
+            wire:click="$set('golive', {{ $golive ? 'false' : 'true' }})">
+      <span class="inline-block h-5 w-5 transform rounded-full bg-white shadow transition {{ $golive ? 'translate-x-6' : 'translate-x-1' }}"></span>
+    </button>
+    <span class="text-xs text-slate-700 font-medium">Golive</span>
+  </div>
+</div>
+
+
+
+          
+            <button class="text-slate-500 hover:text-slate-700 transition-colors p-1 rounded-full hover:bg-slate-100" @click="open=false">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {{-- Body --}}
+        <div class="overflow-y-auto flex-1 px-4 sm:px-6 py-5">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {{-- Título --}}
+            <div class="bg-slate-50 rounded-lg p-4">
+              <label class="block text-sm font-semibold text-slate-700 mb-2">Título</label>
+              <input type="text"
+                     wire:model.defer="title"
+                     class="w-full rounded-xl border-slate-300 focus:ring-primary-500 focus:border-primary-500"
+                     placeholder="Breve resumen del incidente">
+              @error('title') <p class="text-sm text-red-600 mt-1">{{ $message }}</p> @enderror
+
+            
+    <label class="block text-sm font-semibold text-slate-700 mb-2">Prioridad</label>
+    <select wire:model.defer="incident_priority_id"
+            class="mt-1 w-full rounded-xl border-slate-300 focus:ring-primary-500 focus:border-primary-500">
+      @foreach($priorities as $p)
+        <option value="{{ $p['id'] }}">{{ $p['name'] }}</option>
+      @endforeach
+    </select>
+    @error('incident_priority_id') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+ 
+  {{-- Flujo --}}
+
+    <label class="block text-sm font-semibold text-slate-700 mb-2">Flujo</label>
+    <select wire:model.defer="incident_flow_id"
+            class="mt-1 w-full rounded-xl border-slate-300 focus:ring-primary-500 focus:border-primary-500">
+      <option value="">—</option>
+      @foreach($flows as $f)
+        <option value="{{ $f['id'] }}">{{ $f['name'] }}</option>
+      @endforeach
+    </select>
+    @error('incident_flow_id') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+
+            </div>
+
+            {{-- Almacén / Herramienta / Tipo / Responsable --}}
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="bg-slate-50 rounded-lg p-3">
+                <label class="block text-xs uppercase tracking-wide text-slate-500">Almacén</label>
+                <select
+                  wire:model="warehouse_id"
+                  wire:change="$set('tool_id', null)"
+                  class="mt-1 w-full rounded-xl border-slate-300 focus:ring-primary-500 focus:border-primary-500"
+                >
+                  <option value="">—</option>
+                  @foreach($warehouses as $w)
+                    @if (!Str::contains($w['name'], 'Edificio'))
+                    <option value="{{ $w['id'] }}">{{ $w['name'] }}</option>
+                    @endif
+                  @endforeach
+                </select>
+                @error('warehouse_id') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+              </div>
+
+              <div class="bg-slate-50 rounded-lg p-3">
+                <label class="block text-xs uppercase tracking-wide text-slate-500">Herramienta</label>
+                <select
+                  wire:model="tool_id"
+                  wire:key="modal-tools-{{ $warehouse_id ?? 'x' }}"
+                  @disabled(!$warehouse_id)
+                  class="mt-1 w-full rounded-xl border-slate-300 focus:ring-primary-500 focus:border-primary-500"
+                >
+                  <option value="">—</option>
+                  @foreach($modalTools as $t)
+                    <option value="{{ $t['id'] }}">{{ $t['name'] }} @if($t['version']) (v{{ $t['version'] }}) @endif</option>
+                  @endforeach
+                </select>
+                @error('tool_id') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+              </div>
+
+              <div class="bg-slate-50 rounded-lg p-3">
+                <label class="block text-xs uppercase tracking-wide text-slate-500">Tipo</label>
+                <select wire:model.defer="incident_type_id" class="mt-1 w-full rounded-xl border-slate-300 focus:ring-primary-500 focus:border-primary-500">
+                  <option value="">—</option>
+                  @foreach($types as $t)
+                    <option value="{{ $t['id'] }}">{{ $t['name'] }}</option>
+                  @endforeach
+                </select>
+                @error('incident_type_id') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+              </div>
+
+              <div class="bg-slate-50 rounded-lg p-3">
+                <label class="block text-xs uppercase tracking-wide text-slate-500">Responsable</label>
+                <select wire:model.defer="responsible_id" class="mt-1 w-full rounded-xl border-slate-300 focus:ring-primary-500 focus:border-primary-500">
+                  <option value="">—</option>
+                  @foreach($responsibles as $r)
+                    <option value="{{ $r['id'] }}">{{ $r['name'] }}</option>
+                  @endforeach
+                </select>
+                @error('responsible_id') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+              </div>
+
+              
+            </div>
+          </div>
+
+          <hr class="my-6 border-slate-200">
+
+          {{-- Estado / Prioridad / Flujo + Adjuntos --}}
+<div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+  {{-- Prioridad --}}
+ 
+
+  {{-- Adjuntar archivos (2 columnas) --}}
+  <div class="bg-slate-50 rounded-lg p-4 md:col-span-2"
+       x-data="{ over:false }"
+       @dragover.prevent="over=true"
+       @dragleave.prevent="over=false"
+       @drop.prevent="over=false"
+  >
+    <label class="block text-xs uppercase tracking-wide text-slate-500 mb-2">Adjuntar archivos</label>
+
+    <div class="relative">
+      <div class="border-2 border-dashed rounded-xl p-6 text-center transition
+                  bg-white/60"
+           :class="over ? 'border-primary-400 bg-primary-50/40' : 'border-slate-300'">
+        <input x-ref="fileInput" type="file" multiple class="hidden" wire:model="newFiles">
+
+        <div class="text-slate-600">
+          Arrastra y suelta aquí o
+          <button type="button"
+                  class="ml-1 px-3 py-1 rounded-lg border border-slate-300 hover:bg-white"
+                  @click="$refs.fileInput.click()">
+            seleccionar archivos
+          </button>
+        </div>
+        <div class="mt-1 text-xs text-slate-500">
+          Máx. 10 archivos · 10MB c/u
+        </div>
+
+        {{-- Estado de carga --}}
+        <div class="mt-2 text-xs text-slate-500" wire:loading wire:target="newFiles">
+          Subiendo…
+        </div>
+      </div>
+
+      {{-- Previews de archivos nuevos --}}
+      <div class="mt-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3" wire:target="newFiles" wire:loading.class="opacity-50">
+        @foreach($newFiles as $idx => $f)
+          @php
+            $mime = $f->getMimeType();
+            $isImg = \Illuminate\Support\Str::startsWith($mime, 'image/');
+          @endphp
+          <div class="relative rounded-lg border border-slate-200 bg-white p-2">
+            <button type="button"
+                    class="absolute -top-2 -right-2 w-6 h-6 flex items-center justify-center rounded-full bg-white border border-slate-300 text-slate-500 hover:bg-slate-50"
+                    wire:click="removeNewFile({{ $idx }})"
+                    title="Quitar">
+              ✕
+            </button>
+
+            <div class="h-24 w-full overflow-hidden rounded flex items-center justify-center bg-slate-50">
+              @if($isImg)
+                <img src="{{ $f->temporaryUrl() }}" alt="preview" class="max-h-24 object-contain">
+              @else
+                <div class="text-4xl">📄</div>
+              @endif
+            </div>
+
+            <div class="mt-1 text-[11px] font-medium text-slate-700 truncate" title="{{ $f->getClientOriginalName() }}">
+              {{ $f->getClientOriginalName() }}
+            </div>
+            <div class="text-[11px] text-slate-500">
+              {{ number_format($f->getSize()/1024, 0) }} KB
+            </div>
+          </div>
+        @endforeach
+      </div>
+
+    @error('newFiles.*') <p class="text-xs text-red-600 mt-2">{{ $message }}</p> @enderror
+  </div>
+
+ 
+</div>
+ {{-- Nuevo comentario (2 columnas) --}}
+  @if($editingId)
+    <div class="bg-slate-50 rounded-lg p-4 md:col-span-2">
+    <label class="block text-xs uppercase tracking-wide text-slate-500 mb-2">Nuevo comentario</label>
+    <textarea wire:model.defer="newComment" rows="6"
+              class="w-full rounded-xl border-slate-300 focus:ring-primary-500 focus:border-primary-500"
+              placeholder="Escribe un comentario para registrar en el historial"></textarea>
+    <p class="text-[11px] text-slate-500 mt-1">Se guardará con tu usuario y la fecha/hora actual.</p>
+  </div>
+  
+  @endif
+</div>
+          <hr class="my-6 border-slate-200">
+
+          {{-- Descripción --}}
+          <div class="bg-slate-50 rounded-lg p-4">
+            <label class="block text-lg font-semibold text-slate-700 mb-2">Descripción</label>
+            <textarea wire:model.defer="description" rows="5"
+                      class="w-full rounded-xl border-slate-300 focus:ring-primary-500 focus:border-primary-500"
+                      placeholder="Describe el problema, pasos, impacto, etc."></textarea>
+            @error('description') <p class="text-sm text-red-600 mt-1">{{ $message }}</p> @enderror
+          </div>
+
+          {{-- Adjuntos / Comentarios existentes (solo edición) --}}
+          @if($editingId && !empty(App\Models\Incident::find($editingId)?->files))
+            <div class="mt-6 bg-slate-50 rounded-lg p-4">
+              <label class="block text-lg font-semibold text-slate-700 mb-2">Adjuntos existentes</label>
+              <div class="mt-1 flex flex-wrap gap-2">
+                @foreach(App\Models\Incident::find($editingId)->files as $f)
+                  <a href="{{ Storage::disk('public')->url($f['path']) }}" target="_blank"
+                    class="px-3 py-1.5 text-xs rounded-full bg-white border border-slate-200 text-slate-700 hover:shadow">
+                    {{ $f['original_name'] }}
+                  </a>
+                @endforeach
+              </div>
+            </div>
+          @endif
+
+          @if($editingId && !empty(App\Models\Incident::find($editingId)?->comments))
+            <div class="mt-6 bg-slate-50 rounded-lg p-4">
+              <label class="block text-lg font-semibold text-slate-700 mb-2">Comentarios</label>
+              <div class="mt-1 space-y-2 max-h-48 overflow-auto">
+                @foreach(App\Models\Incident::find($editingId)->comments as $c)
+                  <div class="rounded-lg border border-slate-200 bg-white p-3">
+                    <div class="flex justify-between items-center">
+                      <span class="text-xs font-medium text-slate-700">{{ optional(\App\Models\User::find($c['user_id']))->name ?? 'Usuario' }}</span>
+                      <span class="text-xs text-slate-500">{{ \Carbon\Carbon::parse($c['created_at'])->diffForHumans() }}</span>
+                    </div>
+                    <div class="text-sm mt-2 whitespace-pre-line text-slate-800">{{ $c['body'] }}</div>
+                  </div>
+                @endforeach
+              </div>
+            </div>
+          @endif
+        </div>
+
+        {{-- Footer --}}
+        <div class="px-6 py-4 border-t border-slate-200 flex justify-end gap-2 bg-slate-50">
+            <div wire:loading.flex wire:target="save"
+     class="absolute inset-0 bg-white/60 backdrop-blur-sm z-20 items-center justify-center">
+  <div class="flex items-center gap-3 text-slate-700">
+    <svg class="animate-spin h-5 w-5" viewBox="0 0 24 24" fill="none">
+      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+      <path class="opacity-75" fill="currentColor"
+            d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/>
+    </svg>
+    Guardando…
+  </div>
+</div>
+          <button class="rounded-xl px-4 py-2 text-slate-700 border border-slate-300 hover:bg-white"
+                  @click="open=false">Cancelar</button>
+          <button
+  class="rounded-xl px-6 py-2 text-white font-medium shadow-md hover:shadow-lg transition-all
+         disabled:opacity-60 disabled:cursor-not-allowed"
+  style="background:linear-gradient(135deg,#176300,#005a0f)"
+  wire:click="save"
+  wire:loading.attr="disabled"
+  wire:target="save,newFiles"  
+>
+  <span wire:loading.remove wire:target="save">Guardar</span>
+  <span wire:loading.inline wire:target="save" class="inline-flex items-center gap-2">
+    <svg class="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
+      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+      <path class="opacity-75" fill="currentColor"
+            d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/>
+    </svg>
+    Guardando…
+  </span>
+</button>
+                  
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <style>
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    @media (max-width: 640px) {
+      .fixed.inset-0 { padding: 1rem; }
+      .max-w-5xl { width: 100%; max-height: 95vh; }
+    }
+  </style>
+</div>
+
+{{-- Modal VER incidente --}}
+<div
+  x-data="{
+    open: @entangle('viewOpen').live,
+    // Archivos (horizontal)
+    filesCanLeft: false,
+    filesCanRight: false,
+    updateFilesBounds() {
+      const el = this.$refs.filesWrap;
+      if (!el) { this.filesCanLeft = false; this.filesCanRight = false; return; }
+      this.filesCanLeft  = el.scrollLeft > 0;
+      this.filesCanRight = (el.scrollLeft + el.offsetWidth) < (el.scrollWidth - 4);
+    },
+    scrollH(el, px) { el?.scrollBy({ left: px, behavior: 'smooth' }); this.$nextTick(()=>this.updateFilesBounds()); },
+    // Comentarios (vertical)
+    commentsCanUp: false,
+    commentsCanDown: false,
+    updateCommentsBounds() {
+      const el = this.$refs.commentsWrap;
+      if (!el) { this.commentsCanUp = false; this.commentsCanDown = false; return; }
+      this.commentsCanUp   = el.scrollTop > 0;
+      this.commentsCanDown = (el.scrollTop + el.offsetHeight) < (el.scrollHeight - 4);
+    },
+    scrollV(el, px) { el?.scrollBy({ top:  px, behavior: 'smooth' }); this.$nextTick(()=>this.updateCommentsBounds()); },
+  }"
+  x-cloak
+  wire:key="incident-view-modal-{{ $view['id'] ?? 'x' }}"
+>
+  <template x-teleport="body">
+    <div
+      x-show="open"
+      x-transition.opacity
+      class="fixed inset-0 z-[9999] flex items-center justify-center p-4"
+    >
+      <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" @click="open=false; $wire.closeView()"></div>
+
+      <div
+        @click.stop
+        x-trap.noscroll="open"
+        class="relative w-full max-w-5xl rounded-xl bg-white shadow-2xl ring-1 ring-black/5
+               max-h-[90vh] overflow-hidden flex flex-col"
+      >
+
+        {{-- Header --}}
+        <div class="sticky top-0 z-10 bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-slate-200/80 backdrop-blur-sm">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 px-6 py-4">
+            <div class="flex-1 min-w-0">
+              <h3 class="text-xl sm:text-2xl font-bold text-slate-800 truncate">Incidente: {{ $view['code'] ?? '' }}</h3>
+            </div>
+
+            @php
+              $prio = $view['priority'] ?? null;
+              $prioClass = match($prio) {
+                'Crítica' => 'bg-red-100 text-red-800 border-red-200',
+                'Alta'    => 'bg-orange-100 text-orange-800 border-orange-200',
+                'Media'   => 'bg-amber-100 text-amber-800 border-amber-200',
+                default   => 'bg-slate-100 text-slate-800 border-slate-200',
+              };
+
+              $etaDate  = $view['eta_date'] ?? null;
+              $etaAgo   = $view['eta_ago']  ?? null;
+              $etaClass = 'bg-slate-100 text-slate-800 border-slate-200';
+              if ($etaDate) {
+                $etaPast  = \Carbon\Carbon::parse($etaDate)->endOfDay()->isPast();
+                $etaClass = $etaPast ? 'bg-red-100 text-red-800 border-red-200' : 'bg-sky-100 text-sky-800 border-sky-200';
+              }
+            @endphp
+
+            <div class="flex flex-wrap items-center gap-2 text-sm shrink-0">
+              @if(!empty($view['status']))
+                <span class="rounded-full px-3 py-1 text-xs font-medium bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  {{ $view['status'] }}
+                </span>
+              @endif
+
+              @if(!empty($view['priority']))
+                <span class="rounded-full px-3 py-1 text-xs font-medium {{ $prioClass }}">
+                  {{ $view['priority'] }}
+                </span>
+              @endif
+
+              @if(!empty($view['flow']))
+                <span class="rounded-full px-3 py-1 text-xs font-medium bg-indigo-100 text-indigo-800 border border-indigo-200">
+                  {{ $view['flow'] }}
+                </span>
+              @endif
+
+            @isset($view['golive'])
+
+                @if($view['golive'] == '0')
+                  <span class="rounded-full px-3 py-1 text-xs font-medium bg-slate-100 text-slate-800 border border-slate-200">
+                    Pruebas
+                  </span>
+                @else
+                  <span class="rounded-full px-3 py-1 text-xs font-medium bg-green-100 text-green-800 border border-green-200">
+                    GoLive
+                  </span>
+                @endif
+                @endisset
+              
+
+              @if(!empty($etaDate))
+                <span class="rounded-full px-3 py-1 text-xs font-medium {{ $etaClass }}">
+                  ETA: {{ $etaDate }}
+                  @if(!empty($etaAgo)) <span class="opacity-70">({{ $etaAgo }})</span> @endif
+                </span>
+              @endif
+            </div>
+
+            <button class="text-slate-500 hover:text-slate-700 transition-colors p-1 rounded-full hover:bg-slate-100" @click="open=false; $wire.closeView()">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {{-- Body --}}
+        <div class="overflow-y-auto flex-1 px-4 sm:px-6 py-5">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="bg-slate-50 rounded-lg p-4">
+              <div class="text-center text-lg font-semibold text-slate-700 mb-2">Título</div>
+              <div class="mt-1 text-lg font-medium leading-snug whitespace-pre-line text-slate-800">
+                {{ $view['title'] ?? '—' }}
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+              <div class="bg-slate-50 rounded-lg p-3 text-center">
+                <div class="text-xs uppercase tracking-wide text-slate-500">Almacén</div>
+                <div class="font-medium text-slate-800 mt-1">{{ $view['warehouse'] ?? '—' }}</div>
+              </div>
+              <div class="bg-slate-50 rounded-lg p-3 text-center">
+                <div class="text-xs uppercase tracking-wide text-slate-500">Tipo</div>
+                <div class="font-medium text-slate-800 mt-1">{{ $view['type'] ?? '—' }}</div>
+              </div>
+              <div class="bg-slate-50 rounded-lg p-3 text-center">
+                <div class="text-xs uppercase tracking-wide text-slate-500">Flujo</div>
+                <div class="font-medium text-slate-800 mt-1">{{ $view['flow'] ?? '—' }}</div>
+              </div>
+              <div class="bg-slate-50 rounded-lg p-3 text-center">
+                <div class="text-xs uppercase tracking-wide text-slate-500">Responsable</div>
+                <div class="font-medium text-slate-800 mt-1">{{ $view['responsible'] ?? '—' }}</div>
+              </div>
+            </div>
+          </div>
+
+          <hr class="my-6 border-slate-200">
+
+          <div class="bg-slate-50 rounded-lg p-4">
+            <div class="text-center text-xl font-semibold text-slate-700 mb-2">Descripción</div>
+            <div class="mt-2 text-base leading-relaxed whitespace-pre-line text-slate-800">
+              {{ $view['description'] ?? '—' }}
+            </div>
+          </div>
+
+          <hr class="my-6 border-slate-200">
+
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div class="bg-slate-50 rounded-lg p-3 text-center">
+              <div class="text-xs uppercase tracking-wide text-slate-500">Fecha creación</div>
+              <div class="font-medium text-slate-800 mt-1">{{ $view['opened_date'] ?? '—' }}</div>
+            </div>
+            <div class="bg-slate-50 rounded-lg p-3 text-center">
+              <div class="text-xs uppercase tracking-wide text-slate-500">Creador</div>
+              <div class="font-medium text-slate-800 mt-1">{{ $view['opened_by'] ?? '—' }}</div>
+            </div>
+            <div class="bg-slate-50 rounded-lg p-3 text-center">
+              <div class="text-xs uppercase tracking-wide text-slate-500">Fecha cierre</div>
+              <div class="font-medium text-slate-800 mt-1">{{ $view['closed_date'] ?? '—' }}</div>
+            </div>
+            <div class="bg-slate-50 rounded-lg p-3 text-center">
+              <div class="text-xs uppercase tracking-wide text-slate-500">Cerrado por</div>
+              <div class="font-medium text-slate-800 mt-1">{{ $view['closed_by'] ?? '—' }}</div>
+            </div>
+          </div>
+
+          @if(!empty($view['closed_reason']))
+          <div class="mt-6 bg-slate-50 rounded-lg p-4">
+            <div class="text-center text-xl font-semibold text-slate-700 mb-2">Motivo de cierre</div>
+            <div class="mt-2 text-base whitespace-pre-line text-slate-800">{{ $view['closed_reason'] ?? '—' }}</div>
+          </div>
+          @endif
+
+          <hr class="my-6 border-slate-200">
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {{-- Archivos --}}
+            <div class="border border-slate-200 rounded-xl p-4 relative" wire:key="files-{{ $view['id'] ?? 'x' }}">
+              <div class="text-center text-lg font-semibold mb-3 text-slate-700">Archivos</div>
+
+              <div class="relative">
+                <button type="button"
+                        class="absolute left-0 top-1/2 -translate-y-1/2 z-10 rounded-full p-2 bg-white/90 shadow-md hover:bg-white border border-slate-200 text-slate-600 hover:text-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                        :disabled="!filesCanLeft"
+                        @click="scrollH($refs.filesWrap, -280)">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                  </svg>
+                </button>
+
+                <div x-ref="filesWrap" x-init="updateFilesBounds(); $nextTick(()=>updateFilesBounds());"
+                     @scroll.debounce.50ms="updateFilesBounds()" @resize.window="updateFilesBounds()"
+                     class="flex gap-4 overflow-x-auto scroll-smooth px-2 py-1 hide-scrollbar">
+                  @forelse(($view['files'] ?? []) as $idx => $f)
+                    @php
+                      $url  = \Illuminate\Support\Facades\Storage::disk('public')->url($f['path'] ?? '');
+                      $name = $f['original_name'] ?? basename($f['path'] ?? '');
+                      $ext  = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+                      $isImg = in_array($ext, ['jpg','jpeg','png','gif','webp','bmp','svg']);
+                    @endphp
+
+                    <a wire:key="view-file-{{ $view['id'] ?? 0 }}-{{ $idx }}"
+                       href="{{ $url }}" target="_blank"
+                       class="shrink-0 w-36 rounded-lg border border-slate-200 bg-white hover:shadow-md transition-all p-3 block">
+                      <div class="h-24 w-full overflow-hidden rounded mb-2 flex items-center justify-center bg-slate-50">
+                        @if($isImg)
+                          <img src="{{ $url }}" alt="{{ $name }}" class="max-h-full max-w-full object-contain">
+                        @else
+                          <div class="text-4xl text-slate-400">📄</div>
+                        @endif
+                      </div>
+                      <div class="text-xs font-medium text-slate-700 truncate" title="{{ $name }}">{{ $name }}</div>
+                      <div class="text-xs text-slate-500 mt-1 uppercase">{{ $ext }}</div>
+                    </a>
+                  @empty
+                    <div class="text-slate-500 text-sm py-8 text-center w-full">No hay archivos adjuntos</div>
+                  @endforelse
+                </div>
+
+                <button type="button"
+                        class="absolute right-0 top-1/2 -translate-y-1/2 z-10 rounded-full p-2 bg-white/90 shadow-md hover:bg-white border border-slate-200 text-slate-600 hover:text-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                        :disabled="!filesCanRight"
+                        @click="scrollH($refs.filesWrap, 280)">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            {{-- Comentarios --}}
+            <div class="border border-slate-200 rounded-xl p-4 relative" wire:key="comments-{{ $view['id'] ?? 'x' }}">
+              <div class="text-center text-lg font-semibold mb-3 text-slate-700">Comentarios</div>
+
+              <button type="button"
+                      class="absolute right-3 top-12 rounded-full p-2 bg-white/90 shadow-md hover:bg-white border border-slate-200 text-slate-600 hover:text-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                      :disabled="!commentsCanUp"
+                      @click="scrollV($refs.commentsWrap, -140)">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
+                </svg>
+              </button>
+
+              <div x-ref="commentsWrap"
+                   x-init="updateCommentsBounds(); $nextTick(()=>updateCommentsBounds());"
+                   @scroll.debounce.50ms="updateCommentsBounds()" @resize.window="updateCommentsBounds()"
+                   class="max-h-64 overflow-y-auto pr-1 space-y-3 py-1 hide-scrollbar">
+                @forelse(($view['comments'] ?? []) as $idx => $c)
+                  @php
+                    $u = optional(\App\Models\User::find($c['user_id'] ?? null))->name ?? 'Usuario';
+                    $when = \Carbon\Carbon::parse($c['created_at'] ?? now())->diffForHumans();
+                  @endphp
+                  <div wire:key="view-comment-{{ $view['id'] ?? 0 }}-{{ $idx }}"
+                       class="rounded-lg border border-slate-200 bg-white p-3">
+                    <div class="flex justify-between items-center">
+                      <span class="text-xs font-medium text-slate-700">{{ $u }}</span>
+                      <span class="text-xs text-slate-500">{{ $when }}</span>
+                    </div>
+                    <div class="text-sm mt-2 whitespace-pre-line text-slate-800">{{ $c['body'] ?? '' }}</div>
+                  </div>
+                @empty
+                  <div class="text-slate-500 text-sm py-8 text-center">No hay comentarios</div>
+                @endforelse
+              </div>
+
+              <button type="button"
+                      class="absolute right-3 bottom-12 rounded-full p-2 bg-white/90 shadow-md hover:bg-white border border-slate-200 text-slate-600 hover:text-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                      :disabled="!commentsCanDown"
+                      @click="scrollV($refs.commentsWrap, 140)">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {{-- Footer --}}
+        <div class="px-6 py-4 border-t border-slate-200 flex justify-center bg-slate-50">
+          <button class="rounded-xl px-8 py-3 text-white text-base font-medium shadow-md hover:shadow-lg transition-all"
+                  style="background:linear-gradient(135deg,#176300,#005a0f)"
+                  @click="open=false; $wire.closeView()">Cerrar</button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <style>
+    .hide-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .hide-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    @media (max-width: 640px) {
+      .fixed.inset-0 { padding: 1rem; }
+      .max-w-5xl { width: 100%; max-height: 95vh; }
+      .grid-cols-2 { grid-template-columns: 1fr; }
+      .px-4 { padding-left: 1rem; padding-right: 1rem; }
+      .px-6 { padding-left: 1.25rem; padding-right: 1.25rem; }
+    }
+  </style>
+</div>
+
+</div>
+
+

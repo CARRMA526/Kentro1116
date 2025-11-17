@@ -1,0 +1,31 @@
+<?php
+
+namespace App\Http\Requests\Admin;
+
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+
+class CompanyRequest extends FormRequest
+{
+    public function authorize(): bool { return true; }
+
+    public function rules(): array
+    {
+        $company = $this->route('company'); // null en store
+
+        return [
+            'name'        => ['required','string','max:255', Rule::unique('companies','name')->ignore(optional($company)->id)],
+            'type'        => ['required', Rule::in(['CCU','proveedor'])],
+            'is_central'  => ['sometimes','boolean'],
+            'description' => ['nullable','string'],
+        ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        // Normaliza boolean de checkbox/switch
+        if ($this->has('is_central')) {
+            $this->merge(['is_central' => (bool)$this->is_central]);
+        }
+    }
+}

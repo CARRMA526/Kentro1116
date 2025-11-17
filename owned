@@ -1,0 +1,91 @@
+13:    /** ------- Filtros ------- */
+18:    /** ------- Modal / Form ------- */
+24:    public ?string $date = null;      // Y-m-d
+25:    public ?string $due_date = null;  // Y-m-d | null
+28:    /** columnas -> estado (kanban) */
+35:    /** ------- Ciclo ------- */
+39:        $this->date_from = now()->subDays(7)->toDateString();
+40:        $this->date_to   = now()->addDays(7)->toDateString();
+43:        $this->resetForm();
+49:            ->owned(Auth::id())                          // scopeOwned($userId)
+50:            ->search($this->search)                      // scopeSearch($term)
+51:            ->betweenDates($this->date_from, $this->date_to) // scopeBetweenDates($from,$to) contra campo 'date'
+52:            ->orderBy('position')
+53:            ->orderBy('id');
+55:        $tasks = $query->get();
+58:            'todo'  => $tasks->where('status', $this->map['todo']),
+59:            'doing' => $tasks->where('status', $this->map['doing']),
+60:            'done'  => $tasks->where('status', $this->map['done']),
+63:        return view('livewire.projects.my-tasks-board', [
+68:    /** ------- Validación ------- */
+89:    /** ------- Filtros (con wire:model.defer) ------- */
+93:        $this->dispatch('$refresh');
+98:        $this->reset('search');
+99:        $this->date_from = now()->subDays(7)->toDateString();
+100:        $this->date_to   = now()->addDays(7)->toDateString();
+102:        $this->dispatch('$refresh');
+105:    /** ------- Drag & Drop ------- */
+108:        if (! array_key_exists($column, $this->map)) return;
+111:            ->owned(Auth::id())
+112:            ->findOrFail($taskId);
+114:        $newStatus = $this->map[$column];
+116:        if ($task->status !== $newStatus) {
+119:                ->owned(Auth::id())
+120:                ->where('status', $newStatus)
+121:                ->max('position');
+123:            $task->update([
+129:        $this->dispatch('$refresh');
+132:    /** ------- Nota rápida en descripción ------- */
+139:            ->owned(Auth::id())
+140:            ->findOrFail($taskId);
+142:        $prefix = Auth::user()->name ?? 'Usuario';
+143:        $stamp  = now()->format('Y-m-d H:i');
+146:        $desc = trim((string) ($task->description ?? ''));
+149:        $task->update(['description' => $desc]);
+151:        $this->dispatch('$refresh');
+152:        $this->dispatch('notify', title: 'Descripción actualizada');
+155:    /** ------- Modal: abrir/editar/guardar/eliminar ------- */
+158:        $this->resetForm();
+159:        $this->modalOpen = true;
+165:            ->owned(Auth::id())
+166:            ->findOrFail($id);
+168:        $this->editingId  = $task->id;
+169:        $this->title      = $task->title;
+170:        $this->description= $task->description;
+171:        $this->date       = optional($task->date)->format('Y-m-d');
+172:        $this->due_date   = optional($task->due_date)->format('Y-m-d');
+173:        $this->status     = $task->status;
+174:        $this->modalOpen  = true;
+179:        $data = $this->validate();
+182:        $data['date'] = $this->date
+183:            ? Carbon::parse($this->date)->toDateString()
+184:            : now()->toDateString();
+186:        $data['due_date'] = $this->due_date
+187:            ? Carbon::parse($this->due_date)->toDateString()
+190:        if ($this->editingId) {
+193:                ->owned(Auth::id())
+194:                ->findOrFail($this->editingId);
+196:            $task->update([
+206:                ->owned(Auth::id())
+207:                ->where('status', $data['status'])
+208:                ->max('position');
+222:        $this->modalOpen = false;
+223:        $this->resetForm();
+224:        $this->dispatch('$refresh');
+225:        $this->dispatch('notify', title: 'Tarea guardada');
+231:            ->owned(Auth::id())
+232:            ->findOrFail($id);
+234:        $task->delete();
+237:        if ($this->editingId === $id) {
+238:            $this->modalOpen = false;
+239:            $this->resetForm();
+242:        $this->dispatch('$refresh');
+243:        $this->dispatch('notify', title: 'Tarea eliminada');
+246:    /** ------- Util ------- */
+249:        $this->editingId  = null;
+250:        $this->title      = '';
+251:        $this->description= null;
+252:        $this->date       = now()->toDateString();
+253:        $this->due_date   = null;
+254:        $this->status     = 'todo';
+255:        // NO tocar $this->modalOpen aquí
